@@ -15,6 +15,10 @@ const state=()=>page.evaluate(()=>{
   return all[window.MulDaily.dateKey()];
 });
 async function type(value){await page.keyboard.type(String(value));}
+async function submit(value){
+  await type(value);
+  await page.click('#daily-ok');
+}
 async function begin(mode){
   await page.goto(base+'/mul/');
   await page.evaluate(()=>localStorage.removeItem('mul-daily-v1'));await page.reload();
@@ -27,6 +31,8 @@ async function answerQuestion(q,correct=true){
   if(q.b>=10)assert.equal(await page.locator('#daily-grid .vblank').count(),3);
   for(let k=0;k<values.length;k++){
     await type(correct?values[k]:'0'.repeat(String(values[k]).length));
+    assert.equal((await state()).rounds.at(-1).answers.length,before);
+    await page.click('#daily-ok');
     if(k<values.length-1){
       assert.equal((await state()).rounds.at(-1).answers.length,before);
       assert.equal(await page.locator('#daily-grid .vblank').count(),2-k);
@@ -54,7 +60,7 @@ async function review(){
   for(let i=0;i<10;i++){
     if(r.questions[i].ans===r.answers[i])continue;
     const values=await page.evaluate(q=>window.MulDaily.steps(q).map(s=>s.value),r.questions[i]);
-    for(const val of values)await type(val);
+    for(const val of values)await submit(val);
   }
 }
 async function gridShape(selector){
@@ -70,13 +76,20 @@ try{
   await page.click('#btn-flee');
   await begin('one');
   const initial=await state();
-  // 모험처럼 제출 버튼 없이 격자 빈칸에 입력하고 자릿수가 차면 넘어간다.
-  assert.equal(await page.locator('[data-daily-key="submit"]').count(),0);
+  // 격자는 그대로, 숫자를 다 입력해도 OK 전에는 제출하지 않는다.
+  assert.equal(await page.locator('#daily-ok').isDisabled(),true);
   assert.equal(await page.locator('#daily-grid .vblank.on').count(),1);
   await page.keyboard.press('Enter');assert.equal((await state()).rounds[0].answers.length,0);
   await page.click('[data-daily-key="1"]');await page.click('[data-daily-key="del"]');
   assert.equal(await page.locator('#daily-answer').textContent(),'');
-  await answerQuestion(initial.rounds[0].questions[0]);await page.reload();await page.click('#daily-open');
+  const first=initial.rounds[0].questions[0];
+  await type(first.ans);assert.equal((await state()).rounds[0].answers.length,0);
+  await page.keyboard.press('Backspace');
+  await type(String(first.ans).slice(-1));
+  assert.equal(await page.locator('#daily-answer').textContent(),String(first.ans));
+  assert.equal((await state()).rounds[0].answers.length,0);
+  await page.screenshot({path:'_workspace/screenshots/daily-ok-before-submit.png',fullPage:true});
+  await page.click('#daily-ok');await page.reload();await page.click('#daily-open');
   assert.equal((await state()).rounds[0].answers.length,1);
   await page.screenshot({path:'_workspace/screenshots/daily-exam-phone.png',fullPage:true});
   const rect=await page.locator('[data-daily-key="1"]').boundingBox();assert(rect.width>=44&&rect.height>=44);
@@ -95,32 +108,47 @@ try{
   await page.reload();assert((await page.locator('#daily-status').textContent()).includes('확인 완료'));
   console.log('PASS: 390×844 숫자판·키보드·새로고침·10문제 후 채점·부모 관문·확인 저장·44px 터치');
 
+  await begin('one');
+  for(let i=0;i<10;i++){
+    await type('0');assert.equal((await state()).rounds[0].answers.length,i);
+    await page.click('#daily-ok');
+    if(i<9){assert.equal((await state()).rounds[0].score,null);assert.equal(await page.locator('#daily-results').textContent(),'');}
+  }
+  assert.equal((await state()).rounds[0].score,0);
+  console.log('PASS: 짧은 오답도 OK로 제출·10번째 OK 뒤에만 채점');
+
   await begin('mixed');await round(10);
   assert.equal((await state()).passed,true);
   console.log('PASS: 문제 유형 선택 없이 두 자리×한 자리만 10문제');
 
   await begin('one');
   const dailyGrid=await gridShape('#daily-grid');assert.deepEqual(dailyGrid,bossGrid);
-  await type('1');await page.keyboard.press('Enter');
-  assert.equal((await state()).rounds[0].answers.length,0);await page.keyboard.press('Backspace');
-  console.log('PASS: 기존 암산 보스와 동일한 격자 열·숫자 위치·빈칸 CSS·자동 입력, Enter 제출 없음');
+  const firstAnswer=(await state()).rounds[0].questions[0].ans;
+  await type(firstAnswer);assert.equal((await state()).rounds[0].answers.length,0);
+  await page.keyboard.press('Enter');assert.equal((await state()).rounds[0].answers.length,1);
+  assert.equal(await page.locator('#daily-ok').isDisabled(),true);
+  console.log('PASS: 기존 격자 유지·자릿수 자동 제출 없음·OK 전 수정 가능·Enter 제출·빈 답 거절');
   await round(9);assert.equal((await state()).finished,false);
   assert.equal(await page.locator('#daily-next').isVisible(),false);
   await page.click('#daily-review');
   const r=(await state()).rounds[0],i=r.answers.findIndex((a,i)=>a!==r.questions[i].ans);
-  const wrongSteps=await page.evaluate(q=>window.MulDaily.steps(q),r.questions[i]);
-  await type('0'.repeat(String(wrongSteps[0].value).length));
+  await type('0');
+  assert.equal((await state()).rounds[0].review[i]||0,0);
+  assert.equal(await page.locator('#daily-feedback').textContent(),'');
+  await page.click('#daily-ok');
   assert((await page.locator('#daily-feedback').textContent()).includes('생각'));
   await page.screenshot({path:'_workspace/screenshots/daily-review-phone.png',fullPage:true});
   const steps=await page.evaluate(q=>window.MulDaily.steps(q),r.questions[i]);
   assert.equal(await page.locator('#daily-grid .vblank').count(),3);
-  await type(steps[0].value);
+  await submit(steps[0].value);
   assert.equal(await page.locator('#daily-grid .vblank').count(),2);
   assert.equal(await page.locator('#daily-grid .fresh').allTextContents().then(a=>a.join('')),String(steps[0].value));
   await page.reload();await page.click('#daily-open');
   assert.equal((await state()).rounds[0].review[i],1);
-  await page.click('#daily-review');await type(steps[1].value);await type(steps[2].value);
-  await page.click('#daily-next');await round(9);await review();
+  await page.click('#daily-review');await submit(steps[1].value);await submit(steps[2].value);
+  await page.focus('#daily-next');await page.keyboard.press('Enter');
+  assert.equal((await state()).rounds.length,2);
+  await round(9);await review();
   assert.equal((await state()).passed,true);assert.equal((await state()).rounds.length,2);
   console.log('PASS: 1R 90점 실패·오답 단계 재입력·풀이 저장·2R 90점 성공');
 

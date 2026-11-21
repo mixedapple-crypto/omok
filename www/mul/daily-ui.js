@@ -32,7 +32,7 @@
     }
     input='';reviewing=false;render();hooks.show('scr-daily');
   }
-  function showEntry(visible){$('daily-entry').hidden=!visible;$('daily-pad').hidden=!visible;}
+  function showEntry(visible){$('daily-entry').hidden=!visible;$('daily-pad').hidden=!visible;$('daily-ok').disabled=!input;}
   function render(){
     var r=D.current(active), n=active.rounds.length;
     $('daily-heading').textContent=active.date+' · '+n+'라운드';
@@ -42,7 +42,7 @@
       showEntry(true);
       $('daily-progress').textContent=(r.answers.length+1)+' / 10문제 · 10문제를 모두 풀면 채점해요';
       var q=r.questions[r.answers.length],phase=(r.pending||[]).length;
-      $('daily-help').textContent=q.b<10?'암산해서 주황색 빈칸에 답을 넣자. 자릿수가 차면 다음 문제로 넘어가요.':
+      $('daily-help').textContent=q.b<10?'암산해서 주황색 빈칸에 답을 넣고 OK를 눌러요.':
         ['① 일의 자리: '+q.a+' × '+(q.b%10),'② 십의 자리: '+q.a+' × '+Math.floor(q.b/10)+' (끝의 0은 빼고)','③ 입력한 두 부분곱을 자리 맞춰 합산하자'][phase];
       problem(q,q.b<10?undefined:phase,q.b<10?null:(r.pending||[]));return;
     }
@@ -51,7 +51,7 @@
       showEntry(true);
       var i=D.wrong(r).find(function(index){return (r.review[index]||0)<D.steps(r.questions[index]).length;});
       var step=r.review[i]||0;
-      $('daily-help').textContent='오답 '+(i+1)+'번 · '+(step+1)+' / 3단계 · '+D.steps(r.questions[i])[step].label;
+      $('daily-help').textContent='오답 '+(i+1)+'번 · '+(step+1)+' / 3단계 · '+D.steps(r.questions[i])[step].label+' · 입력 후 OK';
       problem(r.questions[i],step);return;
     }
     showEntry(false);$('daily-grid').textContent='';inputCell=null;
@@ -98,15 +98,6 @@
     inputCell.id='daily-answer';inputCell.setAttribute('aria-label','입력한 답');
     inputCell.classList.add('on');inputCell.textContent=input;
   }
-  function expected(){
-    var r=D.current(active);
-    if(!r.graded){
-      var q=r.questions[r.answers.length];
-      return q.b<10?q.ans:D.steps(q)[(r.pending||[]).length].value;
-    }
-    var i=D.wrong(r).find(function(index){return (r.review[index]||0)<D.steps(r.questions[index]).length;});
-    return D.steps(r.questions[i])[r.review[i]||0].value;
-  }
   function send(){
     if(!input)return;
     var r=D.current(active);
@@ -119,10 +110,11 @@
   }
   function key(k){
     if(!active||!$('scr-daily').classList.contains('active')||$('daily-entry').hidden)return;
+    if(k==='ok'){send();return;}
     if(k==='del')input=input.slice(0,-1);
     else if(/^\d$/.test(k)&&input.length<4)input+=k;
     inputCell.textContent=input;
-    if(k!=='del'&&input.length===String(expected()).length)send();
+    $('daily-ok').disabled=!input;
   }
   function parent(container){
     read();
@@ -157,8 +149,10 @@
     $('daily-pad').addEventListener('click',function(e){var k=e.target.getAttribute('data-daily-key');if(k)key(k);});
     document.addEventListener('keydown',function(e){
       if(!$('scr-daily').classList.contains('active')||e.target.tagName==='SELECT')return;
-      if(/^\d$/.test(e.key)||e.key==='Backspace'){
-        e.preventDefault();if(!e.repeat)key(e.key==='Backspace'?'del':e.key);
+      if(e.key==='Enter'&&($('daily-entry').hidden||
+        (e.target.tagName==='BUTTON'&&!e.target.hasAttribute('data-daily-key'))))return;
+      if(/^\d$/.test(e.key)||e.key==='Backspace'||e.key==='Enter'){
+        e.preventDefault();if(!e.repeat)key(e.key==='Backspace'?'del':e.key==='Enter'?'ok':e.key);
       }
     });
     document.addEventListener('visibilitychange',function(){if(!document.hidden&&!active)refresh();});
