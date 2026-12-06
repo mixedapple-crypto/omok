@@ -80,7 +80,7 @@ try{
   assert.equal(await page.locator('#daily-ok').isDisabled(),true);
   assert.equal(await page.locator('#daily-grid .vblank.on').count(),1);
   await page.keyboard.press('Enter');assert.equal((await state()).rounds[0].answers.length,0);
-  await page.click('[data-daily-key="1"]');await page.click('[data-daily-key="del"]');
+  await page.click('#daily-pad [data-daily-key="1"]');await page.click('#daily-pad [data-daily-key="del"]');
   assert.equal(await page.locator('#daily-answer').textContent(),'');
   const first=initial.rounds[0].questions[0];
   await type(first.ans);assert.equal((await state()).rounds[0].answers.length,0);
@@ -92,7 +92,7 @@ try{
   await page.click('#daily-ok');await page.reload();await page.click('#daily-open');
   assert.equal((await state()).rounds[0].answers.length,1);
   await page.screenshot({path:'_workspace/screenshots/daily-exam-phone.png',fullPage:true});
-  const rect=await page.locator('[data-daily-key="1"]').boundingBox();assert(rect.width>=44&&rect.height>=44);
+  const rect=await page.locator('#daily-pad [data-daily-key="1"]').boundingBox();assert(rect.width>=44&&rect.height>=44);
   await round(10);assert.equal((await state()).finished,true);
   await page.screenshot({path:'_workspace/screenshots/daily-success-phone.png',fullPage:true});
   assert.equal(await page.locator('#daily-next').isVisible(),false);
